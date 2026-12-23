@@ -32,3 +32,7 @@ class RingLowsWidget : GlucoseBaseWidget(WidgetType.RING_LOWS, true, true, true,
     override fun getRingKind(): RingWidgetRenderer.Kind = RingWidgetRenderer.Kind.LOWS
 }
 
+class RingFullWidget : GlucoseBaseWidget(WidgetType.RING_FULL, true, true, true, false) {
+    override fun getLayout(): Int = R.layout.ring_widget
+    override fun getRingKind(): RingWidgetRenderer.Kind = RingWidgetRenderer.Kind.FULL
+}

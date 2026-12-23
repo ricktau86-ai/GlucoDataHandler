@@ -2,7 +2,7 @@ name: Build GDH Ring APK
 
 on:
   push:
-    branches: [ master ]
+    branches: [ master, widget-completo ]
   workflow_dispatch:
 
 permissions:
@@ -33,6 +33,19 @@ jobs:
           } > local.properties
           ./gradlew :mobile:assembleRing :wear:assembleRing --stacktrace --no-configuration-cache
 
+      - name: Test the complete widget
+        run: ./gradlew :mobile:testDebugUnitTest --stacktrace --no-configuration-cache
+
+      - name: Upload widget pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: widget-pictures
+          path: |
+            mobile/build/widget-pictures
+            mobile/build/reports/tests
+          if-no-files-found: ignore
+
       - name: Find APK
         id: apk
         run: |
@@ -53,6 +66,7 @@ jobs:
             GDH_Ring_Wear.apk
 
       - name: Publish release
+        if: github.ref == 'refs/heads/master'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ring-${{ github.run_number }}

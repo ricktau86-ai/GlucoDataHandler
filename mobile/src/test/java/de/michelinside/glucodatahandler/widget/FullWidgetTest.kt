@@ -1,0 +1,194 @@
+package de.michelinside.glucodatahandler.widget
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import com.sun.net.httpserver.HttpServer
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.net.InetSocketAddress
+import java.util.Calendar
+import kotlin.math.sin
+
+/** All values here are made up. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class, qualifiers = "pt")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class FullWidgetTest {
+    private val dayText = """💉 Bomba da X — 05/03/2026
+Insulina: TDD 12.34u (basal 7.00 + bólus 5.34)
+Alarmes: 0 · alertas: 1
+
+Bólus (4):
+• 08:10  40g · BG 140 · 3.20u +correção
+• 13:20  sem hidratos · BG 190 · 0.46u +correção
+• 14:05  25g · BG 110 · 1.68u
+• 15:30  sem hidratos · BG 201 · 0.30u +correção"""
+    private val lineText = """🕒 Linha do tempo da bomba — 05/03/2026 (3 eventos)
+• 08:10 💉 Bólus 40g, BG 140, 3.20u
+• 14:40 ⏸️ Bomba parada (12 min) · manual (utilizador)
+• 14:52 ▶️ Bomba retomada
+• 15:35 ⏸️ Bomba parada · manual (utilizador)"""
+    private val stateText = """💉 Estado da bomba da X
+Bateria: 3/5 · insulina no cartucho: 140u (barras 3/3) — registo de 05/03 15:32
+Insulina ativa (IOB): ≈ 1.4u — registo de 05/03 15:40
+Modo ativo: normal (sem Sono nem Exercício) — último modo terminou às 05/03 07:31
+Última troca de infusão: 03/03 22:58 (há 1.6 dias)
+Último cartucho: 03/03 22:58 (há 1.6 dias)
+Sensor CGM atual: desde 28/02 11:33 (há 5.1 dias)
+Último upload da bomba: 2026-03-05T15:41:29Z (UTC)"""
+
+    private fun day(): Long {
+        val c = Calendar.getInstance()
+        c.clear()
+        c.set(2026, 2, 5, 0, 0, 0)
+        return c.timeInMillis
+    }
+    private fun at(h: Int, m: Int) = day() + (h * 60L + m) * 60_000L
+    private fun snapshot() = PumpTextParser.parse(stateText, dayText, lineText, day(), null, null, 0L)
+
+    @Test fun parsesPump() {
+        val s = snapshot()
+        assertEquals(6, s.events.size)
+        val meal = s.events.first()
+        assertEquals(at(8, 10), meal.time)
+        assertEquals(40, meal.carbs)
+        assertEquals(3.2F, meal.units, 0.001F)
+        assertEquals(140, meal.bg)
+        assertTrue(meal.correction)
+        val auto = s.events[1]
+        assertEquals(0, auto.carbs)
+        assertEquals(0.46F, auto.units, 0.001F)
+        assertFalse(s.events[2].correction)
+        assertEquals(12, s.events.first { it.isStop }.stopMinutes)
+        assertEquals(0, s.events.last().stopMinutes)
+        assertEquals(1.4F, s.iob, 0.001F)
+        assertEquals("15:40", s.iobTime)
+        assertEquals(140, s.reservoir)
+        assertEquals("3/5", s.battery)
+        assertEquals("normal", s.mode)
+        assertEquals(1.6F, s.infusionDays, 0.001F)
+        assertEquals(5.1F, s.sensorDays, 0.001F)
+        assertEquals(12.34F, s.dayTotal, 0.001F)
+        assertEquals(1772725289000L, s.uploadTime)
+    }
+
+    @Test fun emptyDayIsNoFailure() {
+        assertTrue(PumpTextParser.isDayAnswer("Sem dados da bomba em 06/03/2026."))
+        assertTrue(PumpTextParser.isTimelineAnswer("Sem eventos relevantes em 06/03/2026."))
+        assertFalse(PumpTextParser.isDayAnswer("Erro: sessão expirada"))
+        assertEquals(0, PumpTextParser.parseBoluses("Sem dados da bomba em 06/03/2026.", day()).size)
+    }
+
+    private fun history(days: Int): Pair<LongArray, FloatArray> {
+        val n = days * 288
+        val end = at(15, 58)
+        val t = LongArray(n) { end - (n - 1 - it) * 300_000L }
+        val v = FloatArray(n) { 135F + 45F * sin(it / 9.0).toFloat() + 12F * sin(it / 2.3).toFloat() }
+        return Pair(t, v)
+    }
+
+    @Test fun forecastRangeHoldsOnItsHistory() {
+        val (t, v) = history(7)
+        val f = GlucoseForecast(t, v)
+        var inside = 0
+        var all = 0
+        for (i in 10 until t.size - 6) {
+            val e = f.estimate(v[i], GlucoseForecast.slopeAt(t, v, i), 30F)
+            assertTrue(e.hasRange)
+            all++
+            if (v[i + 6] in e.low..e.high) inside++
+        }
+        assertEquals(0.8, inside.toDouble() / all, 0.05)
+        assertFalse(GlucoseForecast(t.copyOf(50), v.copyOf(50)).estimate(120F, 1F, 10F).hasRange)
+        assertTrue(GlucoseForecast.slopeAt(t, v, 1).isNaN())
+    }
+
+    @Test fun percentNeverHidesALow() {
+        assertEquals("0%", FullWidgetRenderer.percent(0F))
+        assertEquals("<1%", FullWidgetRenderer.percent(1 / 288F))
+        assertEquals(">99%", FullWidgetRenderer.percent(287 / 288F))
+        assertEquals("100%", FullWidgetRenderer.percent(1F))
+    }
+
+    private fun mcp(eventStream: Boolean) {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { x ->
+            val req = JSONObject(x.requestBody.bufferedReader().readText())
+            val method = req.getString("method")
+            if (method != "initialize") assertEquals("abc", x.requestHeaders.getFirst("Mcp-Session-Id"))
+            if (!req.has("id")) {
+                x.sendResponseHeaders(202, -1)
+                x.close()
+                return@createContext
+            }
+            val result = if (method == "initialize") JSONObject().put("protocolVersion", "2025-03-26")
+                else JSONObject("""{"content":[{"type":"text","text":"olá ${req.getJSONObject("params").getString("name")}"}]}""")
+            val json = JSONObject().put("jsonrpc", "2.0").put("id", req.getInt("id")).put("result", result).toString()
+            val body = (if (eventStream) "event: message\r\ndata: $json\r\n\r\n" else json).toByteArray()
+            x.responseHeaders.add("Mcp-Session-Id", "abc")
+            x.responseHeaders.add("Content-Type", if (eventStream) "text/event-stream" else "application/json")
+            x.sendResponseHeaders(200, body.size.toLong())
+            x.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            val s = McpSession("http://127.0.0.1:${server.address.port}/mcp")
+            assertEquals("olá um", s.call("um", JSONObject()))
+            assertEquals("olá dois", s.call("dois", JSONObject()))
+        } finally {
+            server.stop(0)
+        }
+    }
+    @Test fun mcpJson() = mcp(false)
+    @Test fun mcpEventStream() = mcp(true)
+
+    private val green = 0xFF15803D.toInt()
+    private val amber = 0xFFD97706.toInt()
+    private val red = 0xFFB91C1C.toInt()
+
+    private fun picture(name: String, wDp: Int, hDp: Int, card: Int, look: FullWidgetRenderer.Look, pump: PumpSnapshot?,
+                        state: PumpDataSource.State, glucose: Float = 128F, now: Long = at(16, 2)) {
+        val d = 2.625F
+        val bmp = Bitmap.createBitmap((wDp * d).toInt(), (hDp * d).toInt(), Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = card
+        canvas.drawRoundRect(RectF(0F, 0F, bmp.width.toFloat(), bmp.height.toFloat()), 28 * d, 28 * d, p)
+        val points = (0..34).map { FullWidgetRenderer.Point(at(13, 8) + it * 300_000L, glucose + 60F * sin((34 - it) / 7.0).toFloat()) }
+        val colorOf = { v: Float -> if (v < 70 || v > 250) red else if (v < 80 || v > 180) amber else look.green }
+        FullWidgetRenderer.draw(canvas, bmp.width.toFloat(), bmp.height.toFloat(), d, FullWidgetRenderer.Data(
+            now, true, "Exemplo", Math.round(glucose).toString(), "mg/dL", "No alvo · a descer", 4, false, -20,
+            GlucoseForecast.Estimate(glucose - 11, glucose - 22, glucose), GlucoseForecast.Estimate(glucose - 24, glucose - 55, glucose + 7),
+            points, 70F, 180F, pump, state, 1 / 192F, 171 / 192F, 20 / 192F, 192, 134F,
+            { Math.round(it).toString() }, colorOf), look)
+        val dir = File("build/widget-pictures")
+        dir.mkdirs()
+        File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun pictures() {
+        val light = FullWidgetRenderer.Look(0xFF1C1917.toInt(), 0xFF57534E.toInt(), 0xFFE7E5E4.toInt(), green, green, amber, red, false)
+        val dark = FullWidgetRenderer.Look(0xFFF5F5F4.toInt(), 0xFFB5AFA9.toInt(), 0xFF3A3836.toInt(), 0xFF4ADE80.toInt(), 0xFF4ADE80.toInt(), 0xFFFBBF24.toInt(), 0xFFF87171.toInt(), false)
+        val pink = FullWidgetRenderer.Look(0xFF500724.toInt(), 0xFF6B0F3A.toInt(), 0xFFFBCFE8.toInt(), 0xFF831843.toInt(), 0xFF831843.toInt(), 0xFFB45309.toInt(), 0xFFDC2626.toInt(), false)
+        val alarm = FullWidgetRenderer.Look(0xFFFFFFFF.toInt(), 0xFFFECACA.toInt(), 0x55FFFFFF, 0xFFFFFFFF.toInt(), green, amber, red, true)
+        val ok = PumpDataSource.State.OK
+        picture("claro", 370, 480, 0xFFFFFFFF.toInt(), light, snapshot(), ok)
+        picture("escuro", 370, 480, 0xFF1E1D1C.toInt(), dark, snapshot(), ok)
+        picture("rosa", 370, 480, 0xFFF9A8D4.toInt(), pink, snapshot(), ok)
+        picture("alarme", 370, 480, 0xFF7F1D1D.toInt(), alarm, snapshot(), PumpDataSource.State.FAILED, 62F)
+        picture("atraso", 370, 400, 0xFFFFFFFF.toInt(), light, snapshot(), ok, 128F, at(20, 30))
+        picture("sem_endereco", 370, 400, 0xFFFFFFFF.toInt(), light, null, PumpDataSource.State.NO_URL)
+        picture("medio", 370, 330, 0xFFFFFFFF.toInt(), light, snapshot(), ok)
+        picture("baixo", 340, 200, 0xFFFFFFFF.toInt(), light, snapshot(), ok)
+        picture("estreito", 250, 400, 0xFFFFFFFF.toInt(), light, snapshot(), ok)
+    }
+}

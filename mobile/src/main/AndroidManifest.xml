@@ -268,6 +268,17 @@
                 android:resource="@xml/ring_lows_widget_info" />
         </receiver>
         <receiver
+            android:name=".widget.RingFullWidget"
+            android:label="@string/widget_ring_full"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/ring_full_widget_info" />
+        </receiver>
+        <receiver
             android:name=".widget.BatteryLevelWidget"
             android:exported="false"
             android:label="@string/widget_wearos_battery_level">

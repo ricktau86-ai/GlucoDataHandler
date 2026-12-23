@@ -83,6 +83,13 @@
                     android:title="@string/pref_widget_tir_period"
                     app:useSimpleSummaryProvider="true"
                     app:iconSpaceReserved="false" />
+                <androidx.preference.EditTextPreference
+                    android:defaultValue=""
+                    android:key="widget_pump_mcp_url"
+                    android:title="@string/pref_widget_pump_url"
+                    android:summary="@string/pref_widget_pump_url_summary"
+                    android:inputType="textUri"
+                    app:iconSpaceReserved="false" />
                 <androidx.preference.SeekBarPreference
                     android:defaultValue="3"
                     app:showSeekBarValue="true"

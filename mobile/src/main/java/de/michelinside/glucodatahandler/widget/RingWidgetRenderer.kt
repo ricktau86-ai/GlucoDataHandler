@@ -32,7 +32,7 @@ object RingWidgetRenderer {
     private const val TIR_HOURS = 24
     private const val HISTORY_DAYS = 7
 
-    enum class Kind { STANDARD, MINI, FORECAST, DAY, PARENTS, NIGHT, LOWS }
+    enum class Kind { STANDARD, MINI, FORECAST, DAY, PARENTS, NIGHT, LOWS, FULL }
 
     class Spec(
         val hasTrend: Boolean,
@@ -261,6 +261,7 @@ object RingWidgetRenderer {
                 kind == Kind.DAY -> drawDayLayout(context, canvas, w, h, d, p, c)
                 kind == Kind.PARENTS -> drawParentsLayout(context, canvas, w, h, d, p, c, zone)
                 kind == Kind.NIGHT -> drawNightLayout(context, canvas, w, h, d, p, c)
+                kind == Kind.FULL -> drawFullLayout(context, canvas, w, h, d, p, c, zone)
                 kind == Kind.LOWS -> drawLowsLayout(context, canvas, w, h, d, p, c)
                 spec.hasGraph && hDp >= 110 && wDp >= 150 -> drawChartLayout(context, canvas, spec, w, h, d, p, c, zone)
                 ratio >= 1.6F && hDp >= 50 -> drawWideLayout(context, canvas, spec, w, h, d, p, c, zone)
@@ -834,6 +835,58 @@ object RingWidgetRenderer {
         val mPaint = fit(textPaint(medium, mColor, unit * 0.34F), msg, w - pad * 3F - ePaint.measureText(est), unit * 0.34F)
         canvas.drawText(msg, pad, h - pad, mPaint)
         canvas.drawText(est, w - pad, h - pad, ePaint)
+    }
+
+    // ---------- 7 · complete: glucose, estimate, pump and today ----------
+    private var forecast: GlucoseForecast? = null
+    private var forecastTime = -1L
+
+    private fun drawFullLayout(context: Context, canvas: Canvas, w: Int, h: Int, d: Float, p: Palette, c: Colors, zone: Zone) {
+        val pt = isPt(context)
+        val now = System.currentTimeMillis()
+        val times = LongArray(history.size) { history[it].timestamp }
+        val values = FloatArray(history.size) { history[it].value.toFloat() }
+        if (forecast == null || forecastTime != fullLoadTime) {
+            forecast = GlucoseForecast(times, values)
+            forecastTime = fullLoadTime
+        }
+        var in10: GlucoseForecast.Estimate? = null
+        var in30: GlucoseForecast.Estimate? = null
+        var slope = Float.NaN
+        if (times.isNotEmpty() && zone != Zone.OBSOLETE) {
+            val last = times.size - 1
+            val age = (now - times[last]) / 60_000F
+            slope = GlucoseForecast.slopeAt(times, values, last)
+            // no estimate from an old reading, or at the sensor's limits, where the trend reads flat
+            if (!slope.isNaN() && age in 0F..15F && values[last] > 40F && values[last] < 400F) {
+                in10 = forecast!!.estimate(values[last], slope, age + 10F)
+                in30 = forecast!!.estimate(values[last], slope, age + 30F)
+            }
+        }
+        val start = startOfToday()
+        val day = history.filter { it.timestamp >= start }
+        val tir = getTir()
+        val pump = PumpDataSource.get(context)
+        val word = trendWord(context, if (ReceiveData.rate.isNaN()) slope else ReceiveData.rate)
+        val data = FullWidgetRenderer.Data(
+            now, pt,
+            GlucoDataService.patientName ?: "",
+            ReceiveData.getGlucoseAsString(), ReceiveData.getUnit(),
+            zoneLabel(context, zone) + (if (zone != Zone.OBSOLETE && word.isNotEmpty()) " · $word" else ""),
+            max(0L, (now - ReceiveData.time) / 60_000L).coerceAtMost(9999L).toInt(),
+            zone == Zone.OBSOLETE,
+            if (ReceiveData.rate.isNaN() || zone == Zone.OBSOLETE) null else GlucoDataUtils.getRateDegrees(ReceiveData.rate),
+            in10, in30,
+            history.filter { it.timestamp >= now - FullWidgetRenderer.HOURS * 3_600_000L && it.timestamp <= now }
+                .map { FullWidgetRenderer.Point(it.timestamp, it.value.toFloat()) },
+            ReceiveData.targetMinRaw, ReceiveData.targetMaxRaw,
+            pump.snapshot, pump.state,
+            tir?.low ?: Float.NaN, tir?.inRange ?: Float.NaN, tir?.high ?: Float.NaN,
+            day.size, if (day.isEmpty()) Float.NaN else day.map { it.value }.average().toFloat(),
+            { fmtGlucose(it) }, { valueColor(Math.round(it), c) }
+        )
+        FullWidgetRenderer.draw(canvas, w.toFloat(), h.toFloat(), d, data,
+            FullWidgetRenderer.Look(p.ink, p.sub, if (p.filled) p.track else c.grid, p.accent, c.green, c.amber, c.red, p.filled))
     }
 
     // ---------- 3 · the day in 24 bars ----------

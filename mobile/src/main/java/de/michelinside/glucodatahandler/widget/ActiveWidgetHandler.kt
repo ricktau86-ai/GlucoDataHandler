@@ -111,6 +111,7 @@ object ActiveWidgetHandler: NotifierInterface, SharedPreferences.OnSharedPrefere
                     Constants.SHARED_PREF_WIDGET_TRANSPARENCY,
                     GlucoseBaseWidget.RING_STYLE_PREF,
                     GlucoseBaseWidget.RING_TIR_PREF,
+                    PumpDataSource.PREF_URL,
                     Constants.SHARED_PREF_WIDGET_TAP_ACTION -> {
                         OnNotifyData(GlucoDataService.context!!, NotifySource.SETTINGS, null)
                     }

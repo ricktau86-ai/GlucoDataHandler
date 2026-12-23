@@ -39,7 +39,8 @@ enum class WidgetType(val cls: Class<*>) {
     RING_DAY(RingDayWidget::class.java),
     RING_PARENTS(RingParentsWidget::class.java),
     RING_NIGHT(RingNightWidget::class.java),
-    RING_LOWS(RingLowsWidget::class.java);
+    RING_LOWS(RingLowsWidget::class.java),
+    RING_FULL(RingFullWidget::class.java);
 
     val isRingExtra: Boolean get() = name.startsWith("RING_")
 }
@@ -207,7 +208,13 @@ abstract class GlucoseBaseWidget(private val type: WidgetType,
         val sharedPref = context.getSharedPreferences(Constants.SHARED_PREF_TAG, Context.MODE_PRIVATE)
         val spec = RingWidgetRenderer.Spec(hasTrend, hasDelta, hasTime, hasIobCob, hasOtherUnit, hasGraph)
         val pink = sharedPref.getString(RING_STYLE_PREF, "ring") == "pink"
-        val today = sharedPref.getString(RING_TIR_PREF, "24h") == "today"
+        val full = getRingKind() == RingWidgetRenderer.Kind.FULL
+        // the complete widget always counts from midnight
+        val today = full || sharedPref.getString(RING_TIR_PREF, "24h") == "today"
+        if (full) {
+            val appContext = context.applicationContext
+            PumpDataSource.refreshIfNeeded(appContext) { updateWidgets(appContext, type) }
+        }
         val bitmap = RingWidgetRenderer.render(context, spec, width, height, sharedPref.getInt(Constants.SHARED_PREF_WIDGET_TRANSPARENCY, 3), pink, today, getRingKind())
         remoteViews.setImageViewBitmap(R.id.ring_image, bitmap)
         remoteViews.setContentDescription(R.id.ring_image, RingWidgetRenderer.getContentDescription(context))

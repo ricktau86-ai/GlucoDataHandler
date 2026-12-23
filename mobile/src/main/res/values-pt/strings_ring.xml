@@ -28,4 +28,6 @@
     <string name="widget_ring_full">Ring · Completo</string>
     <string name="pref_widget_pump_url">Endereço da Tandem</string>
     <string name="pref_widget_pump_url_summary">Para o widget \"Ring · Completo\". O endereço https do teu conector da Tandem, igual ao que está no Claude. Trata-o como uma palavra-passe.</string>
+    <string name="pump_card_today">Hoje</string>
+    <string name="pump_card_yesterday">Ontem</string>
 </resources>

@@ -468,28 +468,7 @@
                     </TableRow>
                 </TableLayout>
 
-                <TableLayout
-                    android:id="@+id/tablePump"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:background="@drawable/layout_bg"
-                    android:divider="?android:attr/dividerHorizontal"
-                    android:showDividers="middle">
-
-                    <TableRow android:background="@drawable/layout_table_header" android:padding="5dp"
-                        tools:ignore="UselessParent">
-                        <TextView
-                            android:id="@+id/txtPumpHeader"
-                            android:textStyle="bold"
-                            android:textSize="20sp"
-                            android:layout_height="wrap_content"
-                            android:layout_width="wrap_content"
-                            android:layout_weight="1"
-                            android:accessibilityHeading="true"
-                            tools:text="Tandem"/>
-                    </TableRow>
-                </TableLayout>
+                <include layout="@layout/pump_card" />
 
                 <TableLayout
                     android:id="@+id/tableDetails"

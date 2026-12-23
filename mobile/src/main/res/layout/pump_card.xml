@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TableLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/tablePump"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="10dp"
+    android:background="@drawable/layout_bg"
+    android:divider="?android:attr/dividerHorizontal"
+    android:showDividers="middle">
+
+    <TableRow android:background="@drawable/layout_table_header" android:padding="5dp"
+        tools:ignore="UselessParent" android:weightSum="2">
+        <TextView
+            android:textStyle="bold"
+            android:textSize="20sp"
+            android:layout_weight="1"
+            android:layout_height="wrap_content"
+            android:layout_width="wrap_content"
+            android:gravity="center_vertical"
+            android:accessibilityHeading="true"
+            android:text="@string/pump_card_title"/>
+        <RadioGroup
+            android:id="@+id/pumpDayGroup"
+            android:layout_weight="1"
+            android:layout_height="match_parent"
+            android:layout_width="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical|end">
+
+            <RadioButton
+                android:id="@+id/btnPumpToday"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:checked="true"
+                android:paddingEnd="10dp"
+                android:text="@string/pump_card_today"
+                tools:ignore="RtlSymmetry,TouchTargetSizeCheck" />
+
+            <RadioButton
+                android:id="@+id/btnPumpYesterday"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:paddingEnd="10dp"
+                android:text="@string/pump_card_yesterday"
+                tools:ignore="RtlSymmetry,TouchTargetSizeCheck" />
+        </RadioGroup>
+    </TableRow>
+</TableLayout>

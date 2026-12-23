@@ -75,9 +75,8 @@ import de.michelinside.glucodatahandler.notification.AlarmNotification
 import de.michelinside.glucodatahandler.preferences.AlarmGeneralFragment
 import de.michelinside.glucodatahandler.preferences.LockscreenSettingsFragment
 import de.michelinside.glucodatahandler.watch.WatchDrip
-import de.michelinside.glucodatahandler.widget.AgeLevel
+import de.michelinside.glucodatahandler.widget.PumpCard
 import de.michelinside.glucodatahandler.widget.PumpDataSource
-import de.michelinside.glucodatahandler.widget.PumpDaySummary
 import de.michelinside.glucodatahandler.widget.BatteryLevelWidget
 import de.michelinside.glucodatahandler.xdripserver.XDripServer
 import java.text.DateFormat
@@ -238,6 +237,7 @@ class MainActivity : AppCompatActivity(), NotifierInterface {
                 btnStat7d.isChecked = true
             }
 
+            findViewById<RadioGroup>(R.id.pumpDayGroup).setOnCheckedChangeListener { _, _ -> updatePumpTable() }
             statGroup.setOnCheckedChangeListener { _, _ ->
                 Log.d(LOG_ID, "statGroup changed")
                 sharedPref.edit {
@@ -278,6 +278,8 @@ class MainActivity : AppCompatActivity(), NotifierInterface {
             Log.v(LOG_ID, "onResume called")
             GlucoDataService.checkServices(this.applicationContext)
             doNotUpdate = false
+            // the pump card always opens with today
+            findViewById<RadioButton>(R.id.btnPumpToday).isChecked = true
             update()
             chartCreator.resume()
             InternalNotifier.addNotifier(this, this, mutableSetOf(
@@ -1246,23 +1248,8 @@ class MainActivity : AppCompatActivity(), NotifierInterface {
     private fun updatePumpTable() {
         PumpDataSource.refreshIfNeeded(this)
         val pump = PumpDataSource.get(this)
-        val now = System.currentTimeMillis()
-        val pt = resources.configuration.locales[0].language == "pt"
-        val dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-        tablePump.removeViews(1, maxOf(0, tablePump.childCount - 1))
-        findViewById<TextView>(R.id.txtPumpHeader).text = PumpDaySummary.title(pump.snapshot, now, pt)
-        PumpDaySummary.rows(pump.snapshot, pump.state, now, pt).forEach {
-            val row = createRow(it.name, it.value)
-            if (it.level != AgeLevel.OK) {
-                val due = it.level == AgeLevel.DUE
-                (row.getChildAt(1) as TextView).apply {
-                    setTextColor((if (dark) (if (due) 0xFFF87171 else 0xFFFBBF24) else (if (due) 0xFFB91C1C else 0xFFB45309)).toInt())
-                    setTypeface(typeface, android.graphics.Typeface.BOLD)
-                }
-            }
-            tablePump.addView(row)
-        }
-        checkTableVisibility(tablePump)
+        PumpCard.fill(tablePump, pump.snapshot, pump.state, System.currentTimeMillis(),
+            resources.configuration.locales[0].language == "pt", findViewById<RadioButton>(R.id.btnPumpYesterday).isChecked)
     }
 
     private fun checkTableVisibility(table: TableLayout) {

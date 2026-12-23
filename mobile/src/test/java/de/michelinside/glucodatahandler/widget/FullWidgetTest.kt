@@ -98,9 +98,64 @@ Sensor CGM atual: desde 28/02 11:33 (há 5.1 dias)
         assertEquals("03/03 22:58 · 1,7 d", rows["Cateter desde"])
         assertEquals("28/02 11:33 · 5,1 d", rows["Sensor desde"])
         assertEquals("2 · 12 min+", rows["Bomba parada"])
-        assertEquals("Tandem · hoje", PumpDaySummary.title(snapshot(), at(16, 2), true))
-        assertEquals("Tandem · 05/03", PumpDaySummary.title(snapshot(), at(16, 2) + 86_400_000L, true))
         assertEquals("Definições > Widgets", PumpDaySummary.rows(null, PumpDataSource.State.NO_URL, at(16, 2), true).first().value)
+    }
+
+    private val yesterdayText = """💉 Bomba da X — 04/03/2026
+Insulina: TDD 28.10u (basal 15.10 + bólus 13.00)
+
+Bólus (4):
+• 08:05  45g · BG 120 · 4.10u
+• 13:10  60g · BG 160 · 5.20u +correção
+• 17:30  sem hidratos · BG 210 · 0.40u +correção
+• 20:15  50g · BG 130 · 3.30u"""
+    private fun twoDays() = PumpTextParser.parse(stateText, dayText, lineText, day(), yesterdayText, "Sem eventos relevantes", day() - 86_400_000L)
+
+    @Test fun todayAndYesterday() {
+        java.util.Locale.setDefault(java.util.Locale("pt", "PT"))
+        val ok = PumpDataSource.State.OK
+        val now = at(16, 2)
+        val s = twoDays()
+        fun table(t: Long, y: Boolean) = PumpDaySummary.boluses(s, t, true, y).map { it.time + "|" + it.carbs + "|" + it.units }
+        assertEquals(listOf("08:10|40 g + corr.|3,20 u", "13:20|Correção|0,46 u", "14:05|25 g|1,68 u", "15:30|Correção|0,30 u"), table(now, false))
+        assertEquals(listOf("08:05|45 g|4,10 u", "13:10|60 g + corr.|5,20 u", "17:30|Correção|0,40 u", "20:15|50 g|3,30 u"), table(now, true))
+        val old = PumpDaySummary.rows(s, ok, now, true, true).associate { it.name to it.value }
+        assertEquals("28,10 u", old["Total de insulina"])
+        assertEquals("155 g", old["Hidratos"])
+        assertFalse(old.containsKey("Cartucho"))
+        assertFalse(old.containsKey("Dados até às"))
+        // today's totals do not pick up yesterday
+        assertEquals("65 g", PumpDaySummary.rows(s, ok, now, true).associate { it.name to it.value }["Hidratos"])
+        // after midnight without a connection: what was today is now yesterday, and not complete
+        val next = at(24, 30)
+        assertEquals("Ainda sem dados", PumpDaySummary.rows(s, ok, next, true).first().value)
+        assertEquals(0, table(next, false).size)
+        assertEquals(4, table(next, true).size)
+        assertTrue(PumpDaySummary.rows(s, ok, next, true, true).any { it.name == "Dados até às" })
+    }
+
+    private fun card(name: String, yesterday: Boolean) {
+        val context = android.view.ContextThemeWrapper(org.robolectric.RuntimeEnvironment.getApplication(), de.michelinside.glucodatahandler.R.style.Theme_GlucoDataHandler)
+        val parent = android.widget.LinearLayout(context)
+        parent.orientation = android.widget.LinearLayout.VERTICAL
+        parent.setBackgroundColor(0xFFFFFFFF.toInt())
+        android.view.LayoutInflater.from(context).inflate(de.michelinside.glucodatahandler.R.layout.pump_card, parent, true)
+        val table = parent.getChildAt(0) as android.widget.TableLayout
+        if (yesterday) table.findViewById<android.widget.RadioButton>(de.michelinside.glucodatahandler.R.id.btnPumpYesterday).isChecked = true
+        PumpCard.fill(table, twoDays(), PumpDataSource.State.OK, at(16, 2), true, yesterday)
+        val w = (390 * context.resources.displayMetrics.density).toInt()
+        parent.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.UNSPECIFIED)
+        parent.layout(0, 0, w, parent.measuredHeight)
+        val bmp = Bitmap.createBitmap(w, parent.measuredHeight, Bitmap.Config.ARGB_8888)
+        parent.draw(Canvas(bmp))
+        File("build/widget-pictures").mkdirs()
+        File("build/widget-pictures/$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test @Config(qualifiers = "pt-rPT-w390dp-h900dp-xhdpi") fun cardPictures() {
+        java.util.Locale.setDefault(java.util.Locale("pt", "PT"))
+        card("cartao_hoje", false)
+        card("cartao_ontem", true)
     }
 
     @Test fun agesChangeColourOnTime() {
@@ -122,7 +177,7 @@ Sensor CGM atual: desde 28/02 11:33 (há 5.1 dias)
     @Test fun cardIsInEveryMainLayout() {
         for (dir in listOf("layout", "layout-land", "layout-sw600dp-land")) {
             val xml = File("src/main/res/$dir/activity_main.xml").readText()
-            assertTrue(dir, xml.contains("@+id/tablePump") && xml.contains("@+id/txtPumpHeader"))
+            assertTrue(dir, xml.contains("@layout/pump_card"))
         }
     }
 

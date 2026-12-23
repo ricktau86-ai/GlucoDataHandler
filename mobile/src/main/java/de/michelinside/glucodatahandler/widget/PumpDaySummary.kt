@@ -20,11 +20,27 @@ object PumpDaySummary {
         return x.get(Calendar.YEAR) == y.get(Calendar.YEAR) && x.get(Calendar.DAY_OF_YEAR) == y.get(Calendar.DAY_OF_YEAR)
     }
 
-    /** with old data (no connection since yesterday) the title names that day instead of today */
-    fun title(s: PumpSnapshot?, now: Long, pt: Boolean): String = "Tandem · " +
-        if (s == null || sameDay(s.dayStart, now)) (if (pt) "hoje" else "today") else date(s.dayStart, "dd/MM")
+    class BolusRow(val time: String, val carbs: String, val units: String, val meal: Boolean)
 
-    fun rows(s: PumpSnapshot?, state: PumpDataSource.State, now: Long, pt: Boolean): List<Row> {
+    /** the day by its date: after midnight without a connection, the last day read is yesterday, not today */
+    private fun dayOf(s: PumpSnapshot, now: Long, yesterday: Boolean): PumpDay? {
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = now
+        if (yesterday) cal.add(Calendar.DAY_OF_YEAR, -1)
+        return s.days.firstOrNull { sameDay(it.start, cal.timeInMillis) }
+    }
+
+    /** every bolus of the day, the first one first */
+    fun boluses(s: PumpSnapshot?, now: Long, pt: Boolean, yesterday: Boolean): List<BolusRow> =
+        s?.let { dayOf(it, now, yesterday) }?.events?.filter { !it.isStop }?.map {
+            BolusRow(date(it.time, "HH:mm"), when {
+                it.carbs == 0 -> if (pt) "Correção" else "Correction"
+                it.correction -> "${it.carbs} g + corr."
+                else -> "${it.carbs} g"
+            }, dec(it.units, 2) + " u", it.carbs > 0)
+        } ?: emptyList()
+
+    fun rows(s: PumpSnapshot?, state: PumpDataSource.State, now: Long, pt: Boolean, yesterday: Boolean = false): List<Row> {
         val rows = ArrayList<Row>()
         fun add(ptName: String, enName: String, value: String, level: AgeLevel = AgeLevel.OK) = rows.add(Row(if (pt) ptName else enName, value, level))
         if (s == null) {
@@ -36,16 +52,17 @@ object PumpDaySummary {
             }
             return rows
         }
-        val total = s.dayTotal
+        val shown = dayOf(s, now, yesterday)
+        val total = shown?.total ?: Float.NaN
         fun share(v: Float) = if (total > 0F) " (${Math.round(v * 100F / total)}%)" else ""
         if (total.isNaN()) {
-            add("Insulina", "Insulin", if (pt) "Ainda sem dados" else "No data yet")
-        } else {
+            add("Insulina", "Insulin", if (yesterday) (if (pt) "Sem dados" else "No data") else if (pt) "Ainda sem dados" else "No data yet")
+        } else if (shown != null) {
             add("Total de insulina", "Total insulin", dec(total, 2) + " u")
-            if (!s.dayBasal.isNaN()) add("Basal", "Basal", dec(s.dayBasal, 2) + " u" + share(s.dayBasal))
-            if (!s.dayBolus.isNaN()) add("Bólus", "Bolus", dec(s.dayBolus, 2) + " u" + share(s.dayBolus))
+            if (!shown.basal.isNaN()) add("Basal", "Basal", dec(shown.basal, 2) + " u" + share(shown.basal))
+            if (!shown.bolus.isNaN()) add("Bólus", "Bolus", dec(shown.bolus, 2) + " u" + share(shown.bolus))
         }
-        val day = s.events.filter { it.time >= s.dayStart }
+        val day = shown?.events ?: emptyList()
         val meals = day.filter { !it.isStop && it.carbs > 0 }
         val corrections = day.filter { !it.isStop && it.carbs == 0 }
         fun sum(l: List<PumpEvent>) = "${l.size} · " + dec(l.sumOf { it.units.toDouble() }.toFloat(), 2) + " u"
@@ -54,6 +71,17 @@ object PumpDaySummary {
             add("Só correção", "Correction only", sum(corrections))
             add("Hidratos", "Carbs", "${meals.sumOf { it.carbs }} g")
         }
+        val stops = day.filter { it.isStop }
+        if (stops.isNotEmpty()) {
+            val open = stops.any { it.stopMinutes == 0 }
+            add("Bomba parada", "Pump stopped", "${stops.size} · ${stops.sumOf { it.stopMinutes }} min" + (if (open) "+" else ""))
+        }
+        if (yesterday) {
+            // without an upload since midnight, yesterday is not complete
+            if (shown != null && s.uploadTime > 0L && sameDay(s.uploadTime, shown.start))
+                add("Dados até às", "Data until", date(s.uploadTime, "HH:mm"))
+            return rows
+        }
         if (!s.iob.isNaN()) add("Insulina ativa", "Insulin on board", dec(s.iob, 1) + " u" + (if (s.iobTime.isEmpty()) "" else (if (pt) " às " else " at ") + s.iobTime))
         fun since(at: String, days: Float) = listOf(at, if (days.isNaN()) "" else FullWidgetRenderer.age(days)).filter { it.isNotEmpty() }.joinToString(" · ")
         if (s.reservoir >= 0) add("Cartucho", "Reservoir", "${s.reservoir} u")
@@ -61,11 +89,6 @@ object PumpDaySummary {
         if (s.infusionSince.isNotEmpty() || !s.infusionDays.isNaN()) add("Cateter desde", "Site since", since(s.infusionSince, s.infusionAge(now)), AgeLevel.infusion(s.infusionAge(now)))
         if (s.sensorSince.isNotEmpty() || !s.sensorDays.isNaN()) add("Sensor desde", "Sensor since", since(s.sensorSince, s.sensorAge(now)), AgeLevel.sensor(s.sensorAge(now)))
         if (s.battery.isNotEmpty()) add("Bateria", "Battery", s.battery)
-        val stops = day.filter { it.isStop }
-        if (stops.isNotEmpty()) {
-            val open = stops.any { it.stopMinutes == 0 }
-            add("Bomba parada", "Pump stopped", "${stops.size} · ${stops.sumOf { it.stopMinutes }} min" + (if (open) "+" else ""))
-        }
         if (s.mode.isNotEmpty() && s.mode != "normal") add("Modo", "Mode", s.mode)
         add("Último upload", "Last upload", if (s.uploadTime == 0L) (if (pt) "desconhecido" else "unknown")
             else date(s.uploadTime, if (sameDay(s.uploadTime, now)) "HH:mm" else "dd/MM HH:mm") + " · " +

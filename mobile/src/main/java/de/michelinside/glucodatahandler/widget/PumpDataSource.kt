@@ -24,7 +24,6 @@ object PumpDataSource {
     private const val REFRESH_MS = 10 * 60_000L
     private const val RETRY_MS = 3 * 60_000L
     private const val CACHE_FILE = "pump_widget.json"
-    private const val HOURS = 3
 
     enum class State { NO_URL, BAD_URL, LOADING, OK, FAILED }
     class Result(val snapshot: PumpSnapshot?, val state: State)
@@ -35,6 +34,7 @@ object PumpDataSource {
     @Volatile private var failed = false
     @Volatile private var snapshot: PumpSnapshot? = null
     @Volatile private var cacheRead = false
+    @Volatile private var lastCache: JSONObject? = null
 
     private fun url(context: Context): String =
         context.getSharedPreferences(Constants.SHARED_PREF_TAG, Context.MODE_PRIVATE)
@@ -46,6 +46,7 @@ object PumpDataSource {
             if (lastUrl.isNotEmpty() || url.isEmpty()) {
                 // other server or switched off: forget what the old one said
                 snapshot = null
+                lastCache = null
                 File(context.noBackupFilesDir, CACHE_FILE).delete()
             }
             lastUrl = url
@@ -81,6 +82,7 @@ object PumpDataSource {
                 val parsed = fromCache(cache)
                 if (url == url(appContext)) {
                     snapshot = parsed
+                    lastCache = cache
                     failed = false
                     File(appContext.noBackupFilesDir, CACHE_FILE).writeText(cache.toString())
                 }
@@ -99,7 +101,11 @@ object PumpDataSource {
     private fun readCache(context: Context) {
         try {
             val file = File(context.noBackupFilesDir, CACHE_FILE)
-            if (file.exists()) snapshot = fromCache(JSONObject(file.readText()))
+            if (file.exists()) {
+                val cache = JSONObject(file.readText())
+                snapshot = fromCache(cache)
+                lastCache = cache
+            }
         } catch (exc: Exception) {
             Log.w(LOG_ID, "Cache not readable: " + exc.javaClass.simpleName)
         }
@@ -133,13 +139,19 @@ object PumpDataSource {
         tool("today", "tandem_dia", today, PumpTextParser::isDayAnswer)
         tool("todayLine", "tandem_linha_tempo", today, PumpTextParser::isTimelineAnswer)
         result.put("todayStart", today.timeInMillis)
-        if (System.currentTimeMillis() - today.timeInMillis < HOURS * 3_600_000L) {
-            // shortly after midnight the last hours belong to yesterday
-            val yesterday = dayStart(1)
+        val yesterday = dayStart(1)
+        val old = lastCache
+        val keys = listOf("yesterday", "yesterdayLine")
+        if (old != null && old.optLong("yesterdayStart") == yesterday.timeInMillis && old.optBoolean("yesterdayFinal")) {
+            keys.forEach { result.put(it, old.getString(it)) }
+            result.put("yesterdayFinal", true)
+        } else {
             tool("yesterday", "tandem_dia", yesterday, PumpTextParser::isDayAnswer)
             tool("yesterdayLine", "tandem_linha_tempo", yesterday, PumpTextParser::isTimelineAnswer)
-            result.put("yesterdayStart", yesterday.timeInMillis)
+            // an upload made today, before these answers, already holds the whole of yesterday
+            result.put("yesterdayFinal", PumpTextParser.parseUpload(result.getString("state")) > today.timeInMillis)
         }
+        result.put("yesterdayStart", yesterday.timeInMillis)
         return result
     }
 

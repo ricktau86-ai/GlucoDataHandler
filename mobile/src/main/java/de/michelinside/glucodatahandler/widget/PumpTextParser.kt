@@ -17,6 +17,9 @@ class PumpEvent(
     val isStop: Boolean get() = stopMinutes >= 0
 }
 
+/** The totals of one day; events hold only that day, oldest first. */
+class PumpDay(val start: Long, val total: Float, val basal: Float, val bolus: Float, val events: List<PumpEvent>)
+
 class PumpSnapshot(
     val events: List<PumpEvent>,   // oldest first
     val iob: Float,
@@ -34,7 +37,8 @@ class PumpSnapshot(
     val cartridgeSince: String,
     val cartridgeDays: Float,
     val infusionSince: String,
-    val sensorSince: String
+    val sensorSince: String,
+    val days: List<PumpDay>        // the days that were read, today's first
 ) {
     /** age in days counted from the date of the change, so it is right to the minute; else the server's own number */
     private fun days(since: String, fallback: Float, now: Long): Float {
@@ -151,6 +155,12 @@ object PumpTextParser {
         events.addAll(parseStops(todayTimeline, todayStart))
         fun find(regex: String): MatchResult? = Regex(regex).find(stateText)
         val iob = find("""IOB\):\s*≈?\s*(\d+(?:[.,]\d+)?)\s*u(?:[^\n]*?(\d{1,2}:\d{2}))?""")
+        fun dayOf(text: String, line: String?, start: Long) = PumpDay(start,
+            num(Regex("""TDD\s*(\d+(?:[.,]\d+)?)\s*u""").find(text)?.groupValues?.get(1)),
+            num(Regex("""basal\s*(\d+(?:[.,]\d+)?)""").find(text)?.groupValues?.get(1)),
+            num(Regex("""\+\s*bólus\s*(\d+(?:[.,]\d+)?)""").find(text)?.groupValues?.get(1)),
+            (parseBoluses(text, start) + (if (line == null) emptyList() else parseStops(line, start))).sortedBy { it.time })
+        val current = dayOf(today, todayTimeline, todayStart)
         return PumpSnapshot(
             events.sortedBy { it.time },
             num(iob?.groupValues?.get(1)),
@@ -160,15 +170,16 @@ object PumpTextParser {
             find("""Modo ativo:\s*([^\s(—·]+)""")?.groupValues?.get(1) ?: "",
             num(find("""infusão:[^\n]*há\s*(\d+(?:[.,]\d+)?)\s*dias?""")?.groupValues?.get(1)),
             num(find("""Sensor[^\n]*há\s*(\d+(?:[.,]\d+)?)\s*dias?""")?.groupValues?.get(1)),
-            num(Regex("""TDD\s*(\d+(?:[.,]\d+)?)\s*u""").find(today)?.groupValues?.get(1)),
+            current.total,
             parseUpload(stateText),
             todayStart,
-            num(Regex("""basal\s*(\d+(?:[.,]\d+)?)""").find(today)?.groupValues?.get(1)),
-            num(Regex("""\+\s*bólus\s*(\d+(?:[.,]\d+)?)""").find(today)?.groupValues?.get(1)),
+            current.basal,
+            current.bolus,
             find("""Último cartucho:\s*(\d{2}/\d{2} \d{2}:\d{2})""")?.groupValues?.get(1) ?: "",
             num(find("""Último cartucho:[^\n]*há\s*(\d+(?:[.,]\d+)?)\s*dias?""")?.groupValues?.get(1)),
             find("""troca de infusão:\s*(\d{2}/\d{2} \d{2}:\d{2})""")?.groupValues?.get(1) ?: "",
-            find("""Sensor[^\n]*desde\s*(\d{2}/\d{2} \d{2}:\d{2})""")?.groupValues?.get(1) ?: ""
+            find("""Sensor[^\n]*desde\s*(\d{2}/\d{2} \d{2}:\d{2})""")?.groupValues?.get(1) ?: "",
+            listOf(current) + (if (yesterday == null) emptyList() else listOf(dayOf(yesterday, yesterdayTimeline, yesterdayStart)))
         )
     }
 }

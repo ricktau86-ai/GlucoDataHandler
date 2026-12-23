@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
-import com.sun.net.httpserver.HttpServer
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -14,8 +13,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
-import java.net.InetSocketAddress
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.util.Calendar
+import kotlin.concurrent.thread
 import kotlin.math.sin
 
 /** All values here are made up. */
@@ -120,32 +121,50 @@ Sensor CGM atual: desde 28/02 11:33 (há 5.1 dias)
     }
 
     private fun mcp(eventStream: Boolean) {
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/") { x ->
-            val req = JSONObject(x.requestBody.bufferedReader().readText())
-            val method = req.getString("method")
-            if (method != "initialize") assertEquals("abc", x.requestHeaders.getFirst("Mcp-Session-Id"))
-            if (!req.has("id")) {
-                x.sendResponseHeaders(202, -1)
-                x.close()
-                return@createContext
+        val server = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
+        var badSession = false
+        thread(isDaemon = true) {
+            while (!server.isClosed) {
+                val socket = try { server.accept() } catch (_: Exception) { break }
+                socket.use { sock ->
+                    val input = sock.getInputStream()
+                    val head = StringBuilder()
+                    while (!head.endsWith("\r\n\r\n")) {
+                        val b = input.read()
+                        if (b < 0) return@use
+                        head.append(b.toChar())
+                    }
+                    val lower = head.toString().lowercase()
+                    val length = Regex("content-length: (\\d+)").find(lower)!!.groupValues[1].toInt()
+                    val raw = ByteArray(length)
+                    var read = 0
+                    while (read < length) read += input.read(raw, read, length - read)
+                    val req = JSONObject(String(raw, Charsets.UTF_8))
+                    val method = req.getString("method")
+                    if (method != "initialize" && !lower.contains("mcp-session-id: abc")) badSession = true
+                    val out = sock.getOutputStream()
+                    if (!req.has("id")) {
+                        out.write("HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                    } else {
+                        val result = if (method == "initialize") JSONObject().put("protocolVersion", "2025-03-26")
+                            else JSONObject("""{"content":[{"type":"text","text":"olá ${req.getJSONObject("params").getString("name")}"}]}""")
+                        val json = JSONObject().put("jsonrpc", "2.0").put("id", req.getInt("id")).put("result", result).toString()
+                        val body = (if (eventStream) "event: message\r\ndata: $json\r\n\r\n" else json).toByteArray()
+                        val type = if (eventStream) "text/event-stream" else "application/json"
+                        out.write("HTTP/1.1 200 OK\r\nMcp-Session-Id: abc\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                        out.write(body)
+                    }
+                    out.flush()
+                }
             }
-            val result = if (method == "initialize") JSONObject().put("protocolVersion", "2025-03-26")
-                else JSONObject("""{"content":[{"type":"text","text":"olá ${req.getJSONObject("params").getString("name")}"}]}""")
-            val json = JSONObject().put("jsonrpc", "2.0").put("id", req.getInt("id")).put("result", result).toString()
-            val body = (if (eventStream) "event: message\r\ndata: $json\r\n\r\n" else json).toByteArray()
-            x.responseHeaders.add("Mcp-Session-Id", "abc")
-            x.responseHeaders.add("Content-Type", if (eventStream) "text/event-stream" else "application/json")
-            x.sendResponseHeaders(200, body.size.toLong())
-            x.responseBody.use { it.write(body) }
         }
-        server.start()
         try {
-            val s = McpSession("http://127.0.0.1:${server.address.port}/mcp")
+            val s = McpSession("http://127.0.0.1:${server.localPort}/mcp")
             assertEquals("olá um", s.call("um", JSONObject()))
             assertEquals("olá dois", s.call("dois", JSONObject()))
+            assertFalse(badSession)
         } finally {
-            server.stop(0)
+            server.close()
         }
     }
     @Test fun mcpJson() = mcp(false)

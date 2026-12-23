@@ -89,7 +89,7 @@ object FullWidgetRenderer {
         val rowsAll = data.pump?.events?.filter { it.time >= data.now - HOURS * 60 * MINUTE }?.sortedByDescending { it.time } ?: emptyList()
         val headH = 78F
         val dayH = 56F
-        val pumpBase = 86F
+        val pumpBase = 82F
         val rowH = 19F
         val gap = 12F
         val pad = 16F
@@ -106,7 +106,15 @@ object FullWidgetRenderer {
                 u *= factor
                 room = h / u - 2 * pad
             }
-        } else showPump = true
+        } else {
+            showPump = true
+            // slightly smaller type if that brings the pump list to 3 rows
+            val factor = room / (full + min(3, wantedRows) * rowH)
+            if (factor < 1F && factor >= 0.86F) {
+                u *= factor
+                room = h / u - 2 * pad
+            }
+        }
         val left = pad * u
         val right = w - pad * u
         var rows = 0
@@ -153,7 +161,7 @@ object FullWidgetRenderer {
 
     // ---------- glucose, trend, estimate ----------
     private fun drawHead(canvas: Canvas, left: Float, right: Float, top: Float, u: Float, d: Data, look: Look) {
-        val mid = left + (right - left) * 0.56F
+        val mid = left + (right - left) * 0.52F
         val dot = Paint(Paint.ANTI_ALIAS_FLAG)
         dot.color = look.accent
         canvas.drawCircle(left + 4 * u, top + 8 * u, 4 * u, dot)
@@ -182,16 +190,16 @@ object FullWidgetRenderer {
 
     private fun estimate(canvas: Canvas, label: String, e: GlucoseForecast.Estimate, x: Float, right: Float, y: Float, u: Float, d: Data, look: Look) {
         canvas.drawText(label, x, y - 3 * u, paint(regular, look.sub, 13 * u))
-        val vx = x + 48 * u
+        val vx = x + 44 * u
         val color = if (look.filled) look.ink else d.colorOf(e.value)
         val vp = paint(heavy, color, 22 * u)
         val v = "≈" + d.format(e.value)
         canvas.text(v, vx, y, vp, right - vx)
         if (!e.hasRange) return
-        val rx = vx + vp.measureText(v) + 6 * u
+        val rx = vx + vp.measureText(v) + 5 * u
         val range = d.format(e.low) + "–" + d.format(e.high)
         val rp = paint(regular, look.sub, 12 * u)
-        if (right - rx >= rp.measureText(range) * 0.8F)
+        if (right - rx >= rp.measureText(range) * 0.75F)
             canvas.text(range, rx, y - 2 * u, rp, right - rx)
     }
 
@@ -238,7 +246,8 @@ object FullWidgetRenderer {
         canvas.drawRect(left, yOf(d.targetMax), right, yOf(d.targetMin), band)
         val lp = paint(regular, look.sub, 11 * u)
         canvas.drawText(d.format(d.targetMax), left + 3 * u, yOf(d.targetMax) + 11 * u, lp)
-        canvas.drawText(d.format(d.targetMin), left + 3 * u, yOf(d.targetMin) - 3 * u, lp)
+        if (yOf(d.targetMin) - yOf(d.targetMax) >= 26 * u)
+            canvas.drawText(d.format(d.targetMin), left + 3 * u, yOf(d.targetMin) - 3 * u, lp)
         canvas.drawText(clock(start), left, bottom - 1 * u, lp)
         val nowX = xOf(d.now)
         lp.textAlign = Paint.Align.CENTER
@@ -318,9 +327,11 @@ object FullWidgetRenderer {
         canvas.text(up, right, titleY, paint(if (late) medium else regular, if (late && !look.filled) look.amber else look.sub, 12 * u, Paint.Align.RIGHT), (right - left) * 0.56F)
 
         val boluses = all.filter { !it.isStop }
+        // with an upload older than the whole window "0" would be a claim nobody can make
+        val unknown = boluses.isEmpty() && (pump.uploadTime == 0L || age >= HOURS * 60)
         val tiles = listOf(
-            Pair(if (d.pt) "Hidratos" else "Carbs", boluses.sumOf { it.carbs }.toString() + " g"),
-            Pair(if (d.pt) "Bólus (${boluses.size})" else "Bolus (${boluses.size})", units(boluses.sumOf { it.units.toDouble() }.toFloat())),
+            Pair(if (d.pt) "Hidratos" else "Carbs", if (unknown) "–" else boluses.sumOf { it.carbs }.toString() + " g"),
+            Pair((if (d.pt) "Bólus" else "Bolus") + (if (unknown) "" else " (${boluses.size})"), if (unknown) "–" else units(boluses.sumOf { it.units.toDouble() }.toFloat())),
             Pair((if (d.pt) "Ativa " else "IOB ") + pump.iobTime, if (pump.iob.isNaN()) "–" else one(pump.iob) + " u"),
             Pair(if (d.pt) "Cartucho" else "Reservoir", if (pump.reservoir < 0) "–" else "${pump.reservoir} u")
         )
@@ -331,7 +342,7 @@ object FullWidgetRenderer {
             canvas.text(t.second, x, top + 49 * u, paint(heavy, look.ink, 17 * u), tw - 6 * u)
         }
 
-        var y = top + 54 * u
+        var y = top + 57 * u
         if (all.isEmpty()) {
             val msg = if (late) (if (d.pt) "Sem upload recente: pode haver bólus por mostrar" else "No recent upload: boluses can be missing")
                 else (if (d.pt) "Sem bólus registados até ao upload" else "No bolus up to the upload")
@@ -346,6 +357,7 @@ object FullWidgetRenderer {
             val ap = paint(heavy, look.ink, 13 * u, Paint.Align.RIGHT)
             canvas.drawText(amount, right, by, ap)
             val label = when {
+                e.isStop && e.stopMinutes == 0 -> if (d.pt) "Bomba parada, sem retoma registada" else "Pump stopped, no resume logged"
                 e.isStop -> if (d.pt) "Bomba parada" else "Pump stopped"
                 e.carbs > 0 && e.correction -> if (d.pt) "${e.carbs} g + correção" else "${e.carbs} g + correction"
                 e.carbs > 0 -> if (d.pt) "${e.carbs} g" else "${e.carbs} g"
@@ -362,7 +374,7 @@ object FullWidgetRenderer {
         if (!pump.sensorDays.isNaN()) foot.add("Sensor " + one(pump.sensorDays) + " d")
         if (pump.battery.isNotEmpty()) foot.add((if (d.pt) "Bateria " else "Battery ") + pump.battery)
         if (pump.mode.isNotEmpty() && pump.mode != "normal") foot.add(pump.mode)
-        canvas.text(foot.joinToString(" · "), left, top + (54 + max(1, rows) * rowH + 17) * u, paint(regular, look.sub, 12 * u), right - left)
+        canvas.text(foot.joinToString(" · "), left, top + (57 + max(1, rows) * rowH + 17) * u, paint(regular, look.sub, 12 * u), right - left)
     }
 
     // ---------- today ----------

@@ -70,17 +70,6 @@ jobs:
           name: GDH_Ring_telemovel
           path: GDH_Ring.apk
 
-      - name: Leave the phone APK in a temporary branch
-        if: github.ref == 'refs/heads/widget-completo'
-        run: |
-          mkdir /tmp/apk && cp GDH_Ring.apk /tmp/apk/ && cd /tmp/apk
-          sha256sum GDH_Ring.apk > GDH_Ring.sha256
-          git init -q -b apk-temporario
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add . && git commit -qm "APK temporario"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" apk-temporario
-
       - name: Publish release
         if: github.ref == 'refs/heads/master'
         uses: softprops/action-gh-release@v2

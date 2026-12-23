@@ -46,16 +46,6 @@ jobs:
             mobile/build/reports/tests
           if-no-files-found: ignore
 
-      - name: Keep widget pictures in the branch
-        if: github.ref == 'refs/heads/widget-completo'
-        run: |
-          mkdir -p mobile/src/test/pictures
-          cp mobile/build/widget-pictures/cartao_*.png mobile/src/test/pictures/
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add mobile/src/test/pictures
-          git diff --cached --quiet || { git commit -m "Imagens de teste do cartao"; git push; }
-
       - name: Find APK
         id: apk
         run: |

@@ -369,7 +369,7 @@ object FullWidgetRenderer {
             y += rowH * u
         }
         val foot = ArrayList<String>()
-        if (!pump.dayTotal.isNaN()) foot.add((if (d.pt) "Hoje " else "Today ") + one(pump.dayTotal) + " u")
+        if (!pump.dayTotal.isNaN() && d.now - pump.dayStart < 24 * 60 * MINUTE) foot.add((if (d.pt) "Hoje " else "Today ") + one(pump.dayTotal) + " u")
         if (!pump.infusionDays.isNaN()) foot.add((if (d.pt) "Cateter " else "Site ") + one(pump.infusionDays) + " d")
         if (!pump.sensorDays.isNaN()) foot.add("Sensor " + one(pump.sensorDays) + " d")
         if (pump.battery.isNotEmpty()) foot.add((if (d.pt) "Bateria " else "Battery ") + pump.battery)

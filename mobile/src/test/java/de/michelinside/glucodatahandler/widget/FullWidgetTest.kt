@@ -82,6 +82,34 @@ Sensor CGM atual: desde 28/02 11:33 (há 5.1 dias)
         assertEquals(1772725289000L, s.uploadTime)
     }
 
+    @Test fun daySummary() {
+        java.util.Locale.setDefault(java.util.Locale("pt", "PT"))
+        val ok = PumpDataSource.State.OK
+        val rows = PumpDaySummary.rows(snapshot(), ok, at(16, 2), true).toMap()
+        assertEquals("12,34 u", rows["Total de insulina"])
+        assertEquals("7,00 u (57%)", rows["Basal"])
+        assertEquals("5,34 u (43%)", rows["Bólus"])
+        assertEquals("2 · 4,88 u", rows["Com hidratos"])
+        assertEquals("2 · 0,76 u", rows["Só correção"])
+        assertEquals("65 g", rows["Hidratos"])
+        assertEquals("1,4 u às 15:40", rows["Insulina ativa"])
+        assertEquals("140 u", rows["Cartucho"])
+        assertEquals("03/03 22:58 · 1,6 d", rows["Cartucho desde"])
+        assertEquals("03/03 22:58 · 1,6 d", rows["Cateter desde"])
+        assertEquals("28/02 11:33 · 5,1 d", rows["Sensor desde"])
+        assertEquals("2 · 12 min+", rows["Bomba parada"])
+        assertEquals("Tandem · hoje", PumpDaySummary.title(snapshot(), at(16, 2), true))
+        assertEquals("Tandem · 05/03", PumpDaySummary.title(snapshot(), at(16, 2) + 86_400_000L, true))
+        assertEquals("Definições > Widgets", PumpDaySummary.rows(null, PumpDataSource.State.NO_URL, at(16, 2), true).first().second)
+    }
+
+    @Test fun cardIsInEveryMainLayout() {
+        for (dir in listOf("layout", "layout-land", "layout-sw600dp-land")) {
+            val xml = File("src/main/res/$dir/activity_main.xml").readText()
+            assertTrue(dir, xml.contains("@+id/tablePump") && xml.contains("@+id/txtPumpHeader"))
+        }
+    }
+
     @Test fun emptyDayIsNoFailure() {
         assertTrue(PumpTextParser.isDayAnswer("Sem dados da bomba em 06/03/2026."))
         assertTrue(PumpTextParser.isTimelineAnswer("Sem eventos relevantes em 06/03/2026."))

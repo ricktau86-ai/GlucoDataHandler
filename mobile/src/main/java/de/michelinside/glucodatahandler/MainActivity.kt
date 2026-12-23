@@ -75,6 +75,8 @@ import de.michelinside.glucodatahandler.notification.AlarmNotification
 import de.michelinside.glucodatahandler.preferences.AlarmGeneralFragment
 import de.michelinside.glucodatahandler.preferences.LockscreenSettingsFragment
 import de.michelinside.glucodatahandler.watch.WatchDrip
+import de.michelinside.glucodatahandler.widget.PumpDataSource
+import de.michelinside.glucodatahandler.widget.PumpDaySummary
 import de.michelinside.glucodatahandler.widget.BatteryLevelWidget
 import de.michelinside.glucodatahandler.xdripserver.XDripServer
 import java.text.DateFormat
@@ -106,6 +108,7 @@ class MainActivity : AppCompatActivity(), NotifierInterface {
     private lateinit var txtVersion: TextView
     private lateinit var tableDetails: TableLayout
     private lateinit var tableStatistics: TableLayout
+    private lateinit var tablePump: TableLayout
     private lateinit var tableDelta: TableLayout
     private lateinit var tableConnections: TableLayout
     private lateinit var tableAlarms: TableLayout
@@ -161,6 +164,7 @@ class MainActivity : AppCompatActivity(), NotifierInterface {
             tableAlarms = findViewById(R.id.tableAlarms)
             tableDetails = findViewById(R.id.tableDetails)
             tableStatistics = findViewById(R.id.tableStatistics)
+            tablePump = findViewById(R.id.tablePump)
             tableDelta = findViewById(R.id.tableDelta)
             tableNotes = findViewById(R.id.tableNotes)
             chart = findViewById(R.id.chart)
@@ -783,6 +787,7 @@ class MainActivity : AppCompatActivity(), NotifierInterface {
             updateDeltaTable()
             updateDetailsTable()
             updateStatisticsTable()
+            updatePumpTable()
 
             updateAlarmIcon()
             updateMenuItems()
@@ -1235,6 +1240,19 @@ class MainActivity : AppCompatActivity(), NotifierInterface {
             }
         }
         checkTableVisibility(tableStatistics)
+    }
+
+    private fun updatePumpTable() {
+        PumpDataSource.refreshIfNeeded(this)
+        val pump = PumpDataSource.get(this)
+        val now = System.currentTimeMillis()
+        val pt = resources.configuration.locales[0].language == "pt"
+        tablePump.removeViews(1, maxOf(0, tablePump.childCount - 1))
+        findViewById<TextView>(R.id.txtPumpHeader).text = PumpDaySummary.title(pump.snapshot, now, pt)
+        PumpDaySummary.rows(pump.snapshot, pump.state, now, pt).forEach {
+            tablePump.addView(createRow(it.first, it.second))
+        }
+        checkTableVisibility(tablePump)
     }
 
     private fun checkTableVisibility(table: TableLayout) {

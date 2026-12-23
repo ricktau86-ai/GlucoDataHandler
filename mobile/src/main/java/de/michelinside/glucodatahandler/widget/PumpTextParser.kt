@@ -27,7 +27,14 @@ class PumpSnapshot(
     val infusionDays: Float,
     val sensorDays: Float,
     val dayTotal: Float,
-    val uploadTime: Long           // 0 = unknown
+    val uploadTime: Long,          // 0 = unknown
+    val dayStart: Long,            // the day that the day values belong to
+    val dayBasal: Float,
+    val dayBolus: Float,
+    val cartridgeSince: String,
+    val cartridgeDays: Float,
+    val infusionSince: String,
+    val sensorSince: String
 )
 
 /**
@@ -122,7 +129,14 @@ object PumpTextParser {
             num(find("""infusão:[^\n]*há\s*(\d+(?:[.,]\d+)?)\s*dias?""")?.groupValues?.get(1)),
             num(find("""Sensor[^\n]*há\s*(\d+(?:[.,]\d+)?)\s*dias?""")?.groupValues?.get(1)),
             num(Regex("""TDD\s*(\d+(?:[.,]\d+)?)\s*u""").find(today)?.groupValues?.get(1)),
-            parseUpload(stateText)
+            parseUpload(stateText),
+            todayStart,
+            num(Regex("""basal\s*(\d+(?:[.,]\d+)?)""").find(today)?.groupValues?.get(1)),
+            num(Regex("""\+\s*bólus\s*(\d+(?:[.,]\d+)?)""").find(today)?.groupValues?.get(1)),
+            find("""Último cartucho:\s*(\d{2}/\d{2} \d{2}:\d{2})""")?.groupValues?.get(1) ?: "",
+            num(find("""Último cartucho:[^\n]*há\s*(\d+(?:[.,]\d+)?)\s*dias?""")?.groupValues?.get(1)),
+            find("""troca de infusão:\s*(\d{2}/\d{2} \d{2}:\d{2})""")?.groupValues?.get(1) ?: "",
+            find("""Sensor[^\n]*desde\s*(\d{2}/\d{2} \d{2}:\d{2})""")?.groupValues?.get(1) ?: ""
         )
     }
 }

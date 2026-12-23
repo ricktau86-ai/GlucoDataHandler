@@ -211,10 +211,7 @@ abstract class GlucoseBaseWidget(private val type: WidgetType,
         val full = getRingKind() == RingWidgetRenderer.Kind.FULL
         // the complete widget always counts from midnight
         val today = full || sharedPref.getString(RING_TIR_PREF, "24h") == "today"
-        if (full) {
-            val appContext = context.applicationContext
-            PumpDataSource.refreshIfNeeded(appContext) { updateWidgets(appContext, type) }
-        }
+        if (full) PumpDataSource.refreshIfNeeded(context)
         val bitmap = RingWidgetRenderer.render(context, spec, width, height, sharedPref.getInt(Constants.SHARED_PREF_WIDGET_TRANSPARENCY, 3), pink, today, getRingKind())
         remoteViews.setImageViewBitmap(R.id.ring_image, bitmap)
         remoteViews.setContentDescription(R.id.ring_image, RingWidgetRenderer.getContentDescription(context))

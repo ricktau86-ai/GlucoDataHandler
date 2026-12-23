@@ -2,6 +2,8 @@ package de.michelinside.glucodatahandler.widget
 
 import android.content.Context
 import de.michelinside.glucodatahandler.common.Constants
+import de.michelinside.glucodatahandler.common.notifier.InternalNotifier
+import de.michelinside.glucodatahandler.common.notifier.NotifySource
 import de.michelinside.glucodatahandler.common.utils.Log
 import org.json.JSONObject
 import java.io.File
@@ -63,8 +65,9 @@ object PumpDataSource {
         })
     }
 
-    /** starts a read in the background if the data is old; onDone runs after it, also after a failure */
-    fun refreshIfNeeded(context: Context, onDone: () -> Unit) {
+    /** starts a read in the background if the data is old; the widget and the main screen are updated after it */
+    fun refreshIfNeeded(context: Context) {
+        get(context)  // notices a new address
         val url = url(context)
         if (!url.startsWith("https://", true)) return
         val age = System.currentTimeMillis() - lastAttempt
@@ -88,7 +91,8 @@ object PumpDataSource {
             } finally {
                 running.set(false)
             }
-            onDone()
+            GlucoseBaseWidget.updateWidgets(appContext, WidgetType.RING_FULL)
+            InternalNotifier.notify(appContext, NotifySource.UPDATE_MAIN, null)
         }
     }
 

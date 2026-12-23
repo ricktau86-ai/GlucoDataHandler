@@ -75,6 +75,7 @@ import de.michelinside.glucodatahandler.notification.AlarmNotification
 import de.michelinside.glucodatahandler.preferences.AlarmGeneralFragment
 import de.michelinside.glucodatahandler.preferences.LockscreenSettingsFragment
 import de.michelinside.glucodatahandler.watch.WatchDrip
+import de.michelinside.glucodatahandler.widget.AgeLevel
 import de.michelinside.glucodatahandler.widget.PumpDataSource
 import de.michelinside.glucodatahandler.widget.PumpDaySummary
 import de.michelinside.glucodatahandler.widget.BatteryLevelWidget
@@ -1247,10 +1248,19 @@ class MainActivity : AppCompatActivity(), NotifierInterface {
         val pump = PumpDataSource.get(this)
         val now = System.currentTimeMillis()
         val pt = resources.configuration.locales[0].language == "pt"
+        val dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
         tablePump.removeViews(1, maxOf(0, tablePump.childCount - 1))
         findViewById<TextView>(R.id.txtPumpHeader).text = PumpDaySummary.title(pump.snapshot, now, pt)
         PumpDaySummary.rows(pump.snapshot, pump.state, now, pt).forEach {
-            tablePump.addView(createRow(it.first, it.second))
+            val row = createRow(it.name, it.value)
+            if (it.level != AgeLevel.OK) {
+                val due = it.level == AgeLevel.DUE
+                (row.getChildAt(1) as TextView).apply {
+                    setTextColor((if (dark) (if (due) 0xFFF87171 else 0xFFFBBF24) else (if (due) 0xFFB91C1C else 0xFFB45309)).toInt())
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                }
+            }
+            tablePump.addView(row)
         }
         checkTableVisibility(tablePump)
     }

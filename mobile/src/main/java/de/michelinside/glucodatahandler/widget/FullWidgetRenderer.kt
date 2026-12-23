@@ -77,6 +77,9 @@ object FullWidgetRenderer {
         return if (pt) "há $t" else "$t ago"
     }
 
+    /** cut, not rounded: 2.96 must not read "3.0" while it is still yellow */
+    fun age(days: Float): String = one((days * 10F).toInt() / 10F) + " d"
+
     fun percent(share: Float): String = when {
         share <= 0F -> "0%"
         share < 0.005F -> "<1%"
@@ -368,13 +371,28 @@ object FullWidgetRenderer {
             canvas.text(label, lx, by, lp, right - lx - ap.measureText(amount) - 8 * u)
             y += rowH * u
         }
-        val foot = ArrayList<String>()
-        if (!pump.dayTotal.isNaN() && d.now - pump.dayStart < 24 * 60 * MINUTE) foot.add((if (d.pt) "Hoje " else "Today ") + one(pump.dayTotal) + " u")
-        if (!pump.infusionDays.isNaN()) foot.add((if (d.pt) "Cateter " else "Site ") + one(pump.infusionDays) + " d")
-        if (!pump.sensorDays.isNaN()) foot.add("Sensor " + one(pump.sensorDays) + " d")
-        if (pump.battery.isNotEmpty()) foot.add((if (d.pt) "Bateria " else "Battery ") + pump.battery)
-        if (pump.mode.isNotEmpty() && pump.mode != "normal") foot.add(pump.mode)
-        canvas.text(foot.joinToString(" · "), left, top + (57 + max(1, rows) * rowH + 17) * u, paint(regular, look.sub, 12 * u), right - left)
+        // the ages of site and sensor turn yellow and red
+        val foot = ArrayList<Pair<String, AgeLevel>>()
+        if (!pump.dayTotal.isNaN() && d.now - pump.dayStart < 24 * 60 * MINUTE) foot.add(Pair((if (d.pt) "Hoje " else "Today ") + one(pump.dayTotal) + " u", AgeLevel.OK))
+        val site = pump.infusionAge(d.now)
+        if (!site.isNaN()) foot.add(Pair((if (d.pt) "Cateter " else "Site ") + age(site), AgeLevel.infusion(site)))
+        val sensor = pump.sensorAge(d.now)
+        if (!sensor.isNaN()) foot.add(Pair("Sensor " + age(sensor), AgeLevel.sensor(sensor)))
+        if (pump.battery.isNotEmpty()) foot.add(Pair((if (d.pt) "Bateria " else "Battery ") + pump.battery, AgeLevel.OK))
+        if (pump.mode.isNotEmpty() && pump.mode != "normal") foot.add(Pair(pump.mode, AgeLevel.OK))
+        fun footPaint(level: AgeLevel, size: Float) = if (level == AgeLevel.OK) paint(regular, look.sub, size)
+            else paint(heavy, if (look.filled) look.ink else if (level == AgeLevel.DUE) look.red else look.amber, size)
+        val parts = foot.flatMapIndexed { i, p -> if (i == 0) listOf(p) else listOf(Pair(" · ", AgeLevel.OK), p) }
+        var size = 12 * u
+        val width = parts.map { footPaint(it.second, size).measureText(it.first) }.sum()
+        if (width > right - left) size *= (right - left) / width
+        var fx = left
+        val fy = top + (57 + max(1, rows) * rowH + 17) * u
+        parts.forEach {
+            val fp = footPaint(it.second, size)
+            canvas.drawText(it.first, fx, fy, fp)
+            fx += fp.measureText(it.first)
+        }
     }
 
     // ---------- today ----------

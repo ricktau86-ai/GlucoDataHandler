@@ -35,7 +35,39 @@ class PumpSnapshot(
     val cartridgeDays: Float,
     val infusionSince: String,
     val sensorSince: String
-)
+) {
+    /** age in days counted from the date of the change, so it is right to the minute; else the server's own number */
+    private fun days(since: String, fallback: Float, now: Long): Float {
+        val m = Regex("""(\d{2})/(\d{2}) (\d{2}):(\d{2})""").matchEntire(since) ?: return fallback
+        val (day, month, hour, minute) = m.destructured
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = now
+        val year = cal.get(Calendar.YEAR)
+        cal.clear()
+        cal.set(year, month.toInt() - 1, day.toInt(), hour.toInt(), minute.toInt())
+        if (cal.timeInMillis > now + 86_400_000L) cal.set(Calendar.YEAR, year - 1)
+        return ((now - cal.timeInMillis) / 86_400_000F).coerceAtLeast(0F)
+    }
+    fun infusionAge(now: Long) = days(infusionSince, infusionDays, now)
+    fun sensorAge(now: Long) = days(sensorSince, sensorDays, now)
+    fun cartridgeAge(now: Long) = days(cartridgeSince, cartridgeDays, now)
+}
+
+/** Ricardo's limits for the age of the site and the sensor, in days */
+enum class AgeLevel {
+    OK, WARN, DUE;
+
+    companion object {
+        private fun of(days: Float, warn: Float, due: Float) = when {
+            days.isNaN() -> OK
+            days >= due -> DUE
+            days >= warn -> WARN
+            else -> OK
+        }
+        fun infusion(days: Float) = of(days, 2.5F, 3F)
+        fun sensor(days: Float) = of(days, 9F, 10F)
+    }
+}
 
 /**
  * Turns the plain text answers of the user's own pump server (MCP tools tandem_dia,

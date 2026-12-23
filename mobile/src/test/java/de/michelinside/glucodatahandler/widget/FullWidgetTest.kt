@@ -85,7 +85,7 @@ Sensor CGM atual: desde 28/02 11:33 (há 5.1 dias)
     @Test fun daySummary() {
         java.util.Locale.setDefault(java.util.Locale("pt", "PT"))
         val ok = PumpDataSource.State.OK
-        val rows = PumpDaySummary.rows(snapshot(), ok, at(16, 2), true).toMap()
+        val rows = PumpDaySummary.rows(snapshot(), ok, at(16, 2), true).associate { it.name to it.value }
         assertEquals("12,34 u", rows["Total de insulina"])
         assertEquals("7,00 u (57%)", rows["Basal"])
         assertEquals("5,34 u (43%)", rows["Bólus"])
@@ -94,13 +94,29 @@ Sensor CGM atual: desde 28/02 11:33 (há 5.1 dias)
         assertEquals("65 g", rows["Hidratos"])
         assertEquals("1,4 u às 15:40", rows["Insulina ativa"])
         assertEquals("140 u", rows["Cartucho"])
-        assertEquals("03/03 22:58 · 1,6 d", rows["Cartucho desde"])
-        assertEquals("03/03 22:58 · 1,6 d", rows["Cateter desde"])
+        assertEquals("03/03 22:58 · 1,7 d", rows["Cartucho desde"])
+        assertEquals("03/03 22:58 · 1,7 d", rows["Cateter desde"])
         assertEquals("28/02 11:33 · 5,1 d", rows["Sensor desde"])
         assertEquals("2 · 12 min+", rows["Bomba parada"])
         assertEquals("Tandem · hoje", PumpDaySummary.title(snapshot(), at(16, 2), true))
         assertEquals("Tandem · 05/03", PumpDaySummary.title(snapshot(), at(16, 2) + 86_400_000L, true))
-        assertEquals("Definições > Widgets", PumpDaySummary.rows(null, PumpDataSource.State.NO_URL, at(16, 2), true).first().second)
+        assertEquals("Definições > Widgets", PumpDaySummary.rows(null, PumpDataSource.State.NO_URL, at(16, 2), true).first().value)
+    }
+
+    @Test fun agesChangeColourOnTime() {
+        assertEquals(AgeLevel.OK, AgeLevel.infusion(2.49F))
+        assertEquals(AgeLevel.WARN, AgeLevel.infusion(2.5F))
+        assertEquals(AgeLevel.WARN, AgeLevel.infusion(2.99F))
+        assertEquals(AgeLevel.DUE, AgeLevel.infusion(3F))
+        assertEquals(AgeLevel.OK, AgeLevel.sensor(8.99F))
+        assertEquals(AgeLevel.WARN, AgeLevel.sensor(9F))
+        assertEquals(AgeLevel.DUE, AgeLevel.sensor(10F))
+        assertEquals(AgeLevel.OK, AgeLevel.sensor(Float.NaN))
+        val s = snapshot()
+        // site changed 03/03 22:58, sensor 28/02 11:33
+        assertEquals(2.5F, s.infusionAge(at(34, 58)), 0.001F)
+        assertEquals(3F, s.infusionAge(at(46, 58)), 0.001F)
+        assertEquals(9F, s.sensorAge(at(4 * 24 + 11, 33)), 0.001F)
     }
 
     @Test fun cardIsInEveryMainLayout() {
@@ -210,7 +226,7 @@ Sensor CGM atual: desde 28/02 11:33 (há 5.1 dias)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         p.color = card
         canvas.drawRoundRect(RectF(0F, 0F, bmp.width.toFloat(), bmp.height.toFloat()), 28 * d, 28 * d, p)
-        val points = (0..34).map { FullWidgetRenderer.Point(at(13, 8) + it * 300_000L, glucose + 60F * sin((34 - it) / 7.0).toFloat()) }
+        val points = (0..34).map { FullWidgetRenderer.Point(now - 174 * 60_000L + it * 300_000L, glucose + 60F * sin((34 - it) / 7.0).toFloat()) }
         val colorOf = { v: Float -> if (v < 70 || v > 250) red else if (v < 80 || v > 180) amber else look.green }
         FullWidgetRenderer.draw(canvas, bmp.width.toFloat(), bmp.height.toFloat(), d, FullWidgetRenderer.Data(
             now, true, "Exemplo", Math.round(glucose).toString(), "mg/dL", "No alvo · a descer", 4, false, -20,
@@ -234,6 +250,9 @@ Sensor CGM atual: desde 28/02 11:33 (há 5.1 dias)
         picture("alarme", 370, 480, 0xFF7F1D1D.toInt(), alarm, snapshot(), PumpDataSource.State.FAILED, 62F)
         picture("atraso", 370, 400, 0xFFFFFFFF.toInt(), light, snapshot(), ok, 128F, at(20, 30))
         picture("sem_endereco", 370, 400, 0xFFFFFFFF.toInt(), light, null, PumpDataSource.State.NO_URL)
+        picture("amarelo", 370, 480, 0xFFFFFFFF.toInt(), light, snapshot(), ok, 128F, at(35, 30))
+        picture("vermelho", 370, 480, 0xFF1E1D1C.toInt(), dark, snapshot(), ok, 128F, at(5 * 24 + 12, 0))
+        picture("vermelho_rosa", 370, 480, 0xFFF9A8D4.toInt(), pink, snapshot(), ok, 128F, at(5 * 24 + 12, 0))
         picture("medio", 370, 330, 0xFFFFFFFF.toInt(), light, snapshot(), ok)
         picture("baixo", 340, 200, 0xFFFFFFFF.toInt(), light, snapshot(), ok)
         picture("estreito", 250, 400, 0xFFFFFFFF.toInt(), light, snapshot(), ok)

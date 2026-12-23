@@ -7,6 +7,8 @@ import java.util.Locale
 
 /** The rows of the pump card on the main screen. */
 object PumpDaySummary {
+    class Row(val name: String, val value: String, val level: AgeLevel)
+
     private fun dec(v: Float, digits: Int) = String.format(Locale.getDefault(), "%.${digits}f", v)
     private fun date(t: Long, format: String) = SimpleDateFormat(format, Locale.getDefault()).format(Date(t))
 
@@ -22,9 +24,9 @@ object PumpDaySummary {
     fun title(s: PumpSnapshot?, now: Long, pt: Boolean): String = "Tandem · " +
         if (s == null || sameDay(s.dayStart, now)) (if (pt) "hoje" else "today") else date(s.dayStart, "dd/MM")
 
-    fun rows(s: PumpSnapshot?, state: PumpDataSource.State, now: Long, pt: Boolean): List<Pair<String, String>> {
-        val rows = ArrayList<Pair<String, String>>()
-        fun add(ptName: String, enName: String, value: String) = rows.add(Pair(if (pt) ptName else enName, value))
+    fun rows(s: PumpSnapshot?, state: PumpDataSource.State, now: Long, pt: Boolean): List<Row> {
+        val rows = ArrayList<Row>()
+        fun add(ptName: String, enName: String, value: String, level: AgeLevel = AgeLevel.OK) = rows.add(Row(if (pt) ptName else enName, value, level))
         if (s == null) {
             when (state) {
                 PumpDataSource.State.NO_URL -> add("Falta o endereço", "Address missing", if (pt) "Definições > Widgets" else "Settings > Widgets")
@@ -53,11 +55,11 @@ object PumpDaySummary {
             add("Hidratos", "Carbs", "${meals.sumOf { it.carbs }} g")
         }
         if (!s.iob.isNaN()) add("Insulina ativa", "Insulin on board", dec(s.iob, 1) + " u" + (if (s.iobTime.isEmpty()) "" else (if (pt) " às " else " at ") + s.iobTime))
-        fun since(at: String, days: Float) = listOf(at, if (days.isNaN()) "" else dec(days, 1) + " d").filter { it.isNotEmpty() }.joinToString(" · ")
+        fun since(at: String, days: Float) = listOf(at, if (days.isNaN()) "" else FullWidgetRenderer.age(days)).filter { it.isNotEmpty() }.joinToString(" · ")
         if (s.reservoir >= 0) add("Cartucho", "Reservoir", "${s.reservoir} u")
-        if (s.cartridgeSince.isNotEmpty()) add("Cartucho desde", "Reservoir since", since(s.cartridgeSince, s.cartridgeDays))
-        if (s.infusionSince.isNotEmpty() || !s.infusionDays.isNaN()) add("Cateter desde", "Site since", since(s.infusionSince, s.infusionDays))
-        if (s.sensorSince.isNotEmpty() || !s.sensorDays.isNaN()) add("Sensor desde", "Sensor since", since(s.sensorSince, s.sensorDays))
+        if (s.cartridgeSince.isNotEmpty()) add("Cartucho desde", "Reservoir since", since(s.cartridgeSince, s.cartridgeAge(now)))
+        if (s.infusionSince.isNotEmpty() || !s.infusionDays.isNaN()) add("Cateter desde", "Site since", since(s.infusionSince, s.infusionAge(now)), AgeLevel.infusion(s.infusionAge(now)))
+        if (s.sensorSince.isNotEmpty() || !s.sensorDays.isNaN()) add("Sensor desde", "Sensor since", since(s.sensorSince, s.sensorAge(now)), AgeLevel.sensor(s.sensorAge(now)))
         if (s.battery.isNotEmpty()) add("Bateria", "Battery", s.battery)
         val stops = day.filter { it.isStop }
         if (stops.isNotEmpty()) {
